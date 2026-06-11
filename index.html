@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>双秒表计时器</title>
+<style>
+  :root {
+    --bg: #000;
+    --card-bg: #111;
+    --text: #fff;
+    --text-secondary: #888;
+    --green: #34C759;
+    --green-active: #2daa4a;
+    --red: #FF3B30;
+    --red-active: #d63028;
+    --blue: #0A84FF;
+    --blue-active: #0974e0;
+    --gray: #333;
+    --gray-active: #444;
+    --lap-text: #ccc;
+    --divider: #222;
+    --safe-bottom: env(safe-area-inset-bottom, 16px);
+  }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  html, body {
+    min-height: 100vh;                       /* fallback */
+    min-height: -webkit-fill-available;      /* iOS Safari */
+    min-height: 100dvh;                      /* 动态视口，现代浏览器 */
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    overflow-x: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 16px calc(32px + var(--safe-bottom));
+  }
+
+  /* ========== 顶部标题栏 ========== */
+  .header {
+    text-align: center;
+    padding: 40px 0 20px;
+    width: 100%;
+  }
+  .header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+
+  /* ========== 容器布局 ========== */
+  .container {
+    display: flex;
+    width: 100%;
+    max-width: 860px;
+    flex: 1;
+  }
+  .container > .timer-card + .timer-card {
+    margin-left: 12px;
+  }
+
+  /* ========== 计时器卡片 ========== */
+  .timer-card {
+    flex: 1;
+    min-width: 0;
+    background: var(--card-bg);
+    border-radius: 20px;
+    padding: 20px 16px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--divider);
+    transition: border-color 0.3s;
+  }
+  .timer-card > * + * {
+    margin-top: 12px;
+  }
+  .timer-card.running {
+    border-color: var(--green);
+  }
+
+  .timer-label {
+    text-align: center;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+  }
+
+  /* ========== 时间显示 ========== */
+  .time-display {
+    text-align: center;
+    font-size: clamp(32px, 8vw, 56px);
+    font-weight: 200;
+    font-variant-numeric: tabular-nums;
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    letter-spacing: -1px;
+    padding: 8px 0;
+    word-break: keep-all;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .time-display .ms {
+    font-size: 0.45em;
+    color: var(--text-secondary);
+    font-weight: 300;
+    vertical-align: baseline;
+    margin-left: 2px;
+  }
+
+  /* ========== 按钮行 ========== */
+  .btn-row {
+    display: flex;
+    justify-content: center;
+  }
+  .btn-row > .btn + .btn {
+    margin-left: 10px;
+  }
+
+  .btn {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    border: none;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.1s, background 0.2s;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active {
+    transform: scale(0.93);
+  }
+
+  /* 开始 / 暂停按钮 */
+  .btn-start {
+    background: var(--green);
+  }
+  .btn-start.running {
+    background: var(--red);
+  }
+
+  /* 分段按钮 */
+  .btn-lap {
+    background: var(--gray);
+    color: var(--lap-text);
+    font-size: 12px;
+    position: relative;
+  }
+  .btn-lap:disabled {
+    opacity: 0.3;
+    pointer-events: none;
+  }
+
+  /* 复位按钮 */
+  .btn-reset {
+    background: var(--gray);
+    color: var(--lap-text);
+    font-size: 12px;
+  }
+  .btn-reset:disabled {
+    opacity: 0.3;
+    pointer-events: none;
+  }
+
+  /* ========== 分段列表 ========== */
+  .lap-list {
+    list-style: none;
+    flex: 1;
+    overflow-y: auto;
+    max-height: 280px;
+    display: flex;
+    flex-direction: column;
+  }
+  .lap-list > .lap-item + .lap-item {
+    margin-top: 1px;
+  }
+  .lap-list:empty::after {
+    content: '暂无分段记录';
+    color: var(--text-secondary);
+    font-size: 13px;
+    text-align: center;
+    padding: 30px 0;
+    display: block;
+    opacity: 0.6;
+  }
+
+  .lap-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 12px;
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    border-bottom: 1px solid var(--divider);
+    color: var(--lap-text);
+    transition: background 0.15s;
+  }
+  .lap-item:first-child {
+    border-top: 1px solid var(--divider);
+  }
+  .lap-item .lap-index {
+    color: var(--text-secondary);
+    font-size: 12px;
+    min-width: 28px;
+  }
+  .lap-item .lap-time {
+    font-weight: 400;
+    letter-spacing: -0.3px;
+  }
+
+  /* 最快/最慢高亮 */
+  .lap-item.best .lap-time { color: var(--green); }
+  .lap-item.worst .lap-time { color: var(--red); }
+
+  /* ========== 滚动条美化 ========== */
+  .lap-list::-webkit-scrollbar {
+    width: 3px;
+  }
+  .lap-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .lap-list::-webkit-scrollbar-thumb {
+    background: #333;
+    border-radius: 3px;
+  }
+
+  /* ========== 响应式：手机竖屏 ========== */
+  @media (max-width: 600px) {
+    .container {
+      flex-direction: column;
+    }
+    .container > .timer-card + .timer-card {
+      margin-left: 0;
+      margin-top: 10px;
+    }
+    .timer-card {
+      padding: 16px 12px;
+      border-radius: 16px;
+    }
+    .time-display {
+      font-size: clamp(36px, 12vw, 48px);
+    }
+    .btn {
+      width: 56px;
+      height: 56px;
+      font-size: 13px;
+    }
+    .lap-list {
+      max-height: 160px;
+    }
+    .header {
+      padding: 24px 0 12px;
+    }
+    .header h1 {
+      font-size: 17px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>⏱ 双秒表计时器</h1>
+</div>
+
+<div class="container">
+  <!-- ========== 计时器 A ========== -->
+  <div class="timer-card" id="timerA">
+    <div class="timer-label">计时器 A</div>
+    <div class="time-display" id="displayA"><span class="time-min">00</span>:<span class="time-sec">00</span><span class="ms">.<span class="time-cs">00</span></span></div>
+    <div class="btn-row">
+      <button class="btn btn-reset" id="resetA" disabled>复位</button>
+      <button class="btn btn-start" id="startA">开始</button>
+      <button class="btn btn-lap" id="lapA" disabled>分段</button>
+    </div>
+    <ul class="lap-list" id="lapListA"></ul>
+  </div>
+
+  <!-- ========== 计时器 B ========== -->
+  <div class="timer-card" id="timerB">
+    <div class="timer-label">计时器 B</div>
+    <div class="time-display" id="displayB"><span class="time-min">00</span>:<span class="time-sec">00</span><span class="ms">.<span class="time-cs">00</span></span></div>
+    <div class="btn-row">
+      <button class="btn btn-reset" id="resetB" disabled>复位</button>
+      <button class="btn btn-start" id="startB">开始</button>
+      <button class="btn btn-lap" id="lapB" disabled>分段</button>
+    </div>
+    <ul class="lap-list" id="lapListB"></ul>
+  </div>
+</div>
+
+<script>
+/**
+ * Stopwatch 类 —— 每个实例完全独立
+ */
+class Stopwatch {
+  constructor(id) {
+    this.id = id;
+    this.running = false;
+    this.elapsed = 0;       // 累计毫秒数（含当前 run）
+    this.accumulated = 0;   // 上次暂停时已累积的毫秒数
+    this.startTS = 0;       // 当前 run 的起始时间戳
+    this.laps = [];
+    this.rafId = null;
+
+    // DOM 引用
+    this.card = document.getElementById(id);
+    this.displayEl = document.getElementById('display' + id.slice(-1));
+    // 时间显示子节点（避免 innerHTML，直接更新 textContent）
+    this.elMin = this.displayEl.querySelector('.time-min');
+    this.elSec = this.displayEl.querySelector('.time-sec');
+    this.elCs  = this.displayEl.querySelector('.time-cs');
+    this.btnStart = document.getElementById('start' + id.slice(-1));
+    this.btnReset = document.getElementById('reset' + id.slice(-1));
+    this.btnLap = document.getElementById('lap' + id.slice(-1));
+    this.lapList = document.getElementById('lapList' + id.slice(-1));
+
+    // 绑定事件
+    this.btnStart.addEventListener('click', () => this.toggle());
+    this.btnReset.addEventListener('click', () => this.reset());
+    this.btnLap.addEventListener('click', () => this.lap());
+
+    // 初始渲染
+    this.render();
+  }
+
+  /* ---- 开始 / 暂停 ---- */
+  toggle() {
+    if (this.running) {
+      this.pause();
+    } else {
+      this.start();
+    }
+  }
+
+  start() {
+    this.running = true;
+    this.startTS = performance.now();
+    this.card.classList.add('running');
+    this.btnStart.textContent = '停止';
+    this.btnStart.classList.add('running');
+    this.btnReset.disabled = true;
+    this.btnLap.disabled = false;
+    this._tick();
+  }
+
+  pause() {
+    this.running = false;
+    this.accumulated += (performance.now() - this.startTS);
+    this.card.classList.remove('running');
+    this.btnStart.textContent = '开始';
+    this.btnStart.classList.remove('running');
+    this.btnReset.disabled = false;
+    this.btnLap.disabled = true;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.render();
+  }
+
+  /* ---- 分段 ---- */
+  lap() {
+    if (!this.running) return;
+    const total = this.accumulated + (performance.now() - this.startTS);
+    // split = 当前总时间 - 上一次分段时的总时间（第一个分段就是当前总时间）
+    const lastTotal = this.laps.length > 0 ? this.laps[0].total : 0;
+    const split = total - lastTotal;
+
+    this.laps.unshift({
+      index: this.laps.length + 1,
+      total: total,
+      split: split,
+    });
+    this.renderLaps();
+    if (navigator.vibrate) {
+      navigator.vibrate(8);
+    }
+  }
+
+  /* ---- 复位 ---- */
+  reset() {
+    if (this.running) return;
+    this.accumulated = 0;
+    this.elapsed = 0;
+    this.laps = [];
+    this.btnReset.disabled = true;
+    this.render();
+    this.renderLaps();
+  }
+
+  /* ---- 渲染时间 ---- */
+  render() {
+    const total = this.running
+      ? this.accumulated + (performance.now() - this.startTS)
+      : this.accumulated;
+    this.elapsed = total;
+
+    const totalCentiseconds = Math.floor(total / 10);
+    const cs = totalCentiseconds % 100;
+    const totalSeconds = Math.floor(totalCentiseconds / 100);
+    const sec = totalSeconds % 60;
+    const min = Math.floor(totalSeconds / 60);
+
+    this.elMin.textContent = pad(min);
+    this.elSec.textContent = pad(sec);
+    this.elCs.textContent  = pad(cs);
+  }
+
+  /* ---- 渲染分段列表 ---- */
+  renderLaps() {
+    // 找到最快和最慢的分段
+    let bestIdx = -1, worstIdx = -1;
+    if (this.laps.length > 1) {
+      let minSplit = Infinity, maxSplit = -Infinity;
+      this.laps.forEach((l, i) => {
+        if (l.split < minSplit) { minSplit = l.split; bestIdx = i; }
+        if (l.split > maxSplit) { maxSplit = l.split; worstIdx = i; }
+      });
+    }
+
+    this.lapList.innerHTML = this.laps.map((l, i) => {
+      let cls = '';
+      if (i === bestIdx) cls = 'best';
+      else if (i === worstIdx) cls = 'worst';
+      return `<li class="lap-item ${cls}">
+        <span class="lap-index">#${l.index}</span>
+        <span class="lap-time">${formatTime(l.split)}</span>
+      </li>`;
+    }).join('');
+  }
+
+  /* ---- 动画循环 ---- */
+  _tick() {
+    if (!this.running) return;
+    this.render();
+    this.rafId = requestAnimationFrame(() => this._tick());
+  }
+}
+
+/* ---- 工具函数：格式化时间 ---- */
+function formatTime(ms) {
+  const totalCentiseconds = Math.floor(ms / 10);
+  const centiseconds = totalCentiseconds % 100;
+  const totalSeconds = Math.floor(totalCentiseconds / 100);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${pad(minutes)}:${pad(seconds)}<span class="ms">.${pad(centiseconds)}</span>`;
+}
+
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+/* ---- 初始化两个独立计时器 ---- */
+const timerA = new Stopwatch('timerA');
+const timerB = new Stopwatch('timerB');
+</script>
+
+</body>
+</html>
